@@ -148,7 +148,6 @@
 /* TDR = Test Data Register */
 #define UART0_TDR	(* (volatile unsigned int*)(UART0_BASE + 0x8C))
 
-
 /* Function prototypes */
 void uart_init();
 void uart_sendc(char c);
@@ -161,3 +160,8 @@ void uart_dec(int num);
 
 unsigned int uart_isReadByteReady();
 unsigned char getUart();
+
+//add
+void uart_set_baudrate(unsigned int baudrate);  // Change the current UART baud rate
+void uart_set_handshake(unsigned int enable);  // Enable (1) or disable (0) CTS/RTS hardware flow control
+unsigned int uart_get_handshake();             // Return 1 if both CTS/RTS are enabled, otherwise return 0

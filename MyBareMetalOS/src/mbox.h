@@ -45,6 +45,8 @@ extern volatile unsigned int mbox[36];
 #define MBOX_TAG_GETSERIAL      0x00010004	//Get board serial
 #define MBOX_TAG_GETMODEL       0x00010001	//Get board model
 #define MBOX_TAG_SETCLKRATE     0x00038002
+#define MBOX_TAG_GETREVISION    0x00010002//Get MAC address
+#define MBOX_TAG_GETMAC         0x00010003//Get serial number
 
 //New Tags for Screen Display
 #define MBOX_TAG_SETPHYWH   0x48003

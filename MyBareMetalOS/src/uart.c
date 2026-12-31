@@ -16,6 +16,9 @@ void uart_init()
 	r = *GPFSEL1;
 	r &=  ~((7 << 12) | (7 << 15)); //clear bits 17-12 (FSEL15, FSEL14)
 	r |= (0b100 << 12)|(0b100 << 15);   //Set value 0b100 (select ALT0: TXD0/RXD0)
+	/* Setup CTS0(GPIO16) and RTS0(GPIO17) for hardware handshaking */
+	r &= ~((7 << 18) | (7 << 21));       // Clear bits 23-18 (FSEL17, FSEL16)
+	r |= (0b111 << 18) | (0b111 << 21);  // Select ALT3: CTS0/RTS0
 	*GPFSEL1 = r;
 	
 
@@ -27,11 +30,21 @@ void uart_init()
 	*GPPUDCLK0 = (1 << 14)|(1 << 15); //enable clock for GPIO 14, 15
 	r = 150; while(r--) { asm volatile("nop"); } //waiting 150 cycles
 	*GPPUDCLK0 = 0;        // flush GPIO setup
+	/* Setup GPIO16 and GPIO17 for CTS/RTS */
+	*GPPUD =0;
+	r = 150; while(r--) { asm volatile("nop"); } //waiting 150 cycles
+    *GPPUDCLK0 = (1 << 16) | (1 << 17); // Enable clock for GPIO16, 17
+	r = 150; while(r--) { asm volatile("nop"); } //waiting 150 cycles
+	*GPPUDCLK0 = 0;        // flush GPIO setup
 
 #else //RPI4
 	r = *GPIO_PUP_PDN_CNTRL_REG0;
 	r &= ~((3 << 28) | (3 << 30)); //No resistor is selected for GPIO 14, 15
 	*GPIO_PUP_PDN_CNTRL_REG0 = r;
+	 /* Setup GPIO16 and GPIO17 for CTS/RTS */
+	r = *GPIO_PUP_PDN_CNTRL_REG1;
+	r &= ~((3 << 0) | (3 << 2)); // Clear pull settings for GPIO16, 17
+	 *GPIO_PUP_PDN_CNTRL_REG1 = r;
 #endif
 
 	/* Mask all interrupts. */
@@ -45,7 +58,7 @@ void uart_init()
 	Default UART_CLOCK = 48MHz (old firmware it was 3MHz); 
 	Integer part register UART0_IBRD  = integer part of Divider 
 	Fraction part register UART0_FBRD = (Fractional part * 64) + 0.5 */
-
+	
 	//115200 baud
 	UART0_IBRD = 26;       
 	UART0_FBRD = 3;
@@ -77,9 +90,132 @@ void uart_sendc(char c) {
 	UART0_DR = c ;
 }
 
+/* Enable or disable CTS/RTS hardware handshaking */
+void uart_set_handshake(unsigned int enable)
+{
+    if (enable == 1)
+    {
+        // Enable RTS and CTS hardware flow control (UART0_CR = UART Control Register)
+        UART0_CR |= (1 << 14) | (1 << 15);    // Set RTSEN and CTSEN to 1
+    }
+    else
+    {
+        // Disable RTS and CTS hardware flow control
+        UART0_CR &= ~((1 << 14) | (1 << 15)); // Clear RTSEN and CTSEN to 0
+    }
+}
 
 
+/* Check the current CTS/RTS hardware handshaking status */
+unsigned int uart_get_handshake()
+{
+    // Extract bits 14 and 15 and check whether both bits are 1
+    if ((UART0_CR & ((1 << 14) | (1 << 15)))
+        == ((1 << 14) | (1 << 15)))
+    {
+        return 1; // Both CTS and RTS are enabled
+    }
+    else
+    {
+        return 0; // Hardware handshaking is not fully enabled
+    }
+}
+// ============================================================================
+// 2. CHANGE UART BAUD RATE 
+// ============================================================================
 
+void uart_set_baudrate(unsigned int baudrate)
+{
+    unsigned int divisor;
+    unsigned int NEW_UART0_IBRD;
+    unsigned int NEW_UART0_FBRD;
+    unsigned int OLD_UART0_CR;
+    unsigned int OLD_UART0_LCRH;
+
+    // ------------------------------------------------------------------------
+    // STEP 1: CALCULATE INTEGER AND FRACTIONAL BAUD RATE DIVISORS
+    // ------------------------------------------------------------------------
+
+    // Prevent division by zero
+    if (baudrate == 0)
+    {
+        return;
+    }
+
+    // Calculate scaled divisor with rounding
+    divisor = (48000000U * 4 + baudrate / 2) / baudrate;
+
+    // Calculate integer part of baud rate divisor
+    NEW_UART0_IBRD = divisor / 64;
+
+    // Calculate fractional part of baud rate divisor
+    NEW_UART0_FBRD = divisor % 64;
+
+    // Check whether the integer divisor is valid
+    // UART0_IBRD is a 16-bit register
+    // Valid range: 1 to 65535
+    if (NEW_UART0_IBRD == 0 || NEW_UART0_IBRD > 65535)
+    {
+        return;
+    }
+
+    // ------------------------------------------------------------------------
+    // STEP 2: WAIT UNTIL UART FINISHES TRANSMITTING
+    // ------------------------------------------------------------------------
+
+    // Bit 3 of UART0_FR is the BUSY flag
+    // BUSY = 1: UART is still transmitting
+    // BUSY = 0: UART is no longer busy
+
+    while (UART0_FR & (1 << 3))// this keep the code from update when uart still tx
+    {
+        asm volatile("nop");
+    }
+
+    // ------------------------------------------------------------------------
+    // STEP 3: SAVE THE CURRENT UART CONFIGURATION
+    // ------------------------------------------------------------------------
+
+    // Save the current Control Register
+    OLD_UART0_CR = UART0_CR;
+
+    // Save the current Line Control Register
+    OLD_UART0_LCRH = UART0_LCRH;
+
+    // ------------------------------------------------------------------------
+    // STEP 4: DISABLE UART0
+    // ------------------------------------------------------------------------
+
+    UART0_CR = 0x0;
+
+    // ------------------------------------------------------------------------
+    // STEP 5: UPDATE BAUD RATE REGISTERS
+    // ------------------------------------------------------------------------
+
+    // Integer Baud Rate Divisor
+    UART0_IBRD = NEW_UART0_IBRD;
+
+    // Fractional Baud Rate Divisor
+    UART0_FBRD = NEW_UART0_FBRD;
+
+    // ------------------------------------------------------------------------
+    // STEP 6: APPLY THE NEW BAUD RATE CONFIGURATION
+    // ------------------------------------------------------------------------
+
+    // Writing to LCRH updates the baud rate divisors
+    // Restore the previous line configuration
+
+    UART0_LCRH = OLD_UART0_LCRH;
+
+    // ------------------------------------------------------------------------
+    // STEP 7: RESTORE THE UART CONTROL REGISTER
+    // ------------------------------------------------------------------------
+
+    // Re-enable UART with its previous configuration
+    // Preserve TX, RX and hardware handshake settings
+
+    UART0_CR = OLD_UART0_CR;
+}
 
 
 
