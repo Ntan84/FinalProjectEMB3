@@ -165,3 +165,14 @@ unsigned char getUart();
 void uart_set_baudrate(unsigned int baudrate);  // Change the current UART baud rate
 void uart_set_handshake(unsigned int enable);  // Enable (1) or disable (0) CTS/RTS hardware flow control
 unsigned int uart_get_handshake();             // Return 1 if both CTS/RTS are enabled, otherwise return 0
+#define GPIO_PUP_PDN_CNTRL_REG0 \
+    ((volatile unsigned int *)(MMIO_BASE + 0x002000E4))
+
+#define GPIO_PUP_PDN_CNTRL_REG1 \
+    ((volatile unsigned int *)(MMIO_BASE + 0x002000E8))
+
+#define GPIO_PUP_PDN_CNTRL_REG2 \
+    ((volatile unsigned int *)(MMIO_BASE + 0x002000EC))
+
+#define GPIO_PUP_PDN_CNTRL_REG3 \
+    ((volatile unsigned int *)(MMIO_BASE + 0x002000F0))
