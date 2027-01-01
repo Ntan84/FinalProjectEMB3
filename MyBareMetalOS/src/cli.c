@@ -412,16 +412,21 @@ void cmd_exec(char *command)
             uart_puts("Mailbox request failed.\r\n");
         }
     }
+// --------------------------------------------------------
+// COMMAND 4: BAUDRATE
+// --------------------------------------------------------
 
-    // --------------------------------------------------------
-    // COMMAND 4: BAURATE
-    // --------------------------------------------------------
-
-    else if (strcmp(command, "baudrate") == 0)
+else if (strcmp(command, "baudrate") == 0)
 {
     unsigned int baudrate = 0;
     char c;
 
+    // Display the current baud rate
+    uart_puts("Current baud rate: ");
+    uart_dec(uart_get_baudrate());
+    uart_puts("\n");
+
+    // Ask the user for a new baud rate
     uart_puts("Enter the new baud rate: ");
 
     // Read all characters until ENTER is pressed
@@ -434,12 +439,12 @@ void cmd_exec(char *command)
         {
             break;
         }
-        
+
         // Detect numerical characters
         else if (c >= '0' && c <= '9')
         {
-            // Prevent integer overflow
-            if (baudrate > (4294967295U - (c - '0')) / 10)//max 32 bit
+            // Prevent integer overflow (maximum 32-bit value)
+            if (baudrate > (4294967295U - (c - '0')) / 10)
             {
                 uart_puts("\nInput too large.\n");
                 return;
@@ -450,9 +455,13 @@ void cmd_exec(char *command)
 
             // Display the typed character
             uart_sendc(c);
-        }else if (c == '\b' || c == 127)
+        }
+
+        // Detect BACKSPACE
+        else if (c == '\b' || c == 127)
         {
-            if (baudrate > 0){
+            if (baudrate > 0)
+            {
                 // Remove the last digit
                 baudrate = baudrate / 10;
 
@@ -460,7 +469,13 @@ void cmd_exec(char *command)
                 uart_puts("\b \b");
             }
         }
-        
+    }
+
+    // Prevent invalid zero baud rate
+    if (baudrate == 0)
+    {
+        uart_puts("\nInvalid baud rate.\n");
+        return;
     }
 
     // Display the requested baud rate
@@ -489,8 +504,25 @@ else if (strcmp(command, "handshake") == 0){
 /* Enable hardware handshaking */
 else if (strcmp(command, "handshake on") == 0)
 {
-    uart_puts("Enabling hardware handshaking...\n");
-    uart_set_handshake(1);
+    // Check whether CTS is asserted
+    if (UART0_FR & (1U << 0))
+    {
+        uart_puts("Enabling hardware handshaking...\n");
+
+        // Wait until UART finishes transmitting
+        while (UART0_FR & (1U << 3))
+        {
+            asm volatile("nop");
+        }
+
+        uart_set_handshake(1);
+    }
+    else
+    {
+        uart_puts("ERROR: CTS is not asserted.\n");
+        uart_puts("Check CTS/RTS wiring.\n");
+        uart_puts("Hardware handshaking remains OFF.\n");
+    }
 }
 
 /* Disable hardware handshaking */
@@ -526,8 +558,6 @@ else if (strcmp(command, "handshake test") == 0)
     }
     
 }
-
-
 
 // ============================================================
 // COMMAND LINE INTERPRETER
@@ -840,6 +870,9 @@ else if (c == '_' || c == '+')
 
 void print_welcome()
 {
+    // Resize terminal to 50 rows and 160 columns
+    uart_puts("\033[8;50;160t");
+
     // Set bright yellow foreground
     uart_puts("\033[38;5;220m");
 
